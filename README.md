@@ -31,13 +31,12 @@ parameter, default 1.
   read/write (16), back-to-back strobe write + readback (2),
   error cases - ID write / unmapped read / unmapped write (4),
   and constrained-random (500). Total 522, same plan as the
-  plain TB below. Needs Questa/VCS/Xcelium type simulator,
-  `make uvm` prints the command.
-  Honest note: I have not run this UVM part on Questa yet, so
-  the result below is NOT from the UVM env.
+  plain TB below. Run on Cadence Xcelium 25.03 (EDA Playground,
+  UVM 1.2, `-coverage all`): checks=522, errors=0,
+  coverage=100.0%. See `sim_uvm.log`.
 - `tb/tb_apb.v` - same checking idea (same predictor model,
   same 22 directed + 500 random plan) in plain Verilog so it
-  runs on Icarus. This is the one giving results below.
+  runs on Icarus and gives the same 522/0 result.
 
 ## Things I learnt
 
@@ -52,7 +51,7 @@ parameter, default 1.
     make sim    # plain Verilog TB on Icarus (gives result below)
     make uvm    # prints Questa command for the UVM env
 
-## Result (from sim.log)
+## Result (UVM on Xcelium, sim_uvm.log; plain TB sim.log agrees)
 
 | Metric | Value |
 |---|---|

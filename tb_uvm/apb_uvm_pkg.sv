@@ -2,9 +2,8 @@
 // Agent (sequencer/driver/monitor) -> predictor -> scoreboard.
 // Sequences: directed read/write, back-to-back, error, constrained-random.
 // Functional coverage: addr region x direction x error (6 reachable bins).
-// NOTE: the 522/0 result in the README is from tb/tb_apb.v (Icarus), which
-// mirrors this predictor/scoreboard model. This UVM env is written to run
-// the same 22 directed + 500 random = 522 transactions on a UVM simulator.
+// Verified on Cadence Xcelium 25.03 (EDA Playground, UVM 1.2,
+// -coverage all): checks=522 errors=0 coverage=100.0% (sim_uvm.log).
 `ifndef APB_UVM_PKG_SV
 `define APB_UVM_PKG_SV
 package apb_uvm_pkg;

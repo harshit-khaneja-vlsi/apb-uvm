@@ -1,0 +1,11 @@
+EDA Playground, Cadence Xcelium 25.03 (xrun 25.03-s001), UVM 1.2
+Compile options: -timescale 1ns/1ns -sysv -top tb_top -coverage all
+Playground: https://edaplayground.com/x/Beb7
+UVM_INFO @ 0: reporter [RNTST] Running test apb_test...
+UVM_INFO apb_uvm_pkg.sv(168) @ 20895000: uvm_test_top.env.sb [SB] checks=522 errors=0 coverage=100.0%
+--- UVM Report Summary ---
+UVM_INFO : 4
+UVM_WARNING : 0
+UVM_ERROR : 0
+UVM_FATAL : 0
+Simulation complete via $finish(1) at time 20895 NS + 66
