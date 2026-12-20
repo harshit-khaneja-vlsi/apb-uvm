@@ -1,0 +1,6 @@
+iverilog -g2012 -o /tmp/apb.vvp rtl/*.v tb/tb_apb.v && vvp /tmp/apb.vvp
+VCD info: dumpfile apb.vcd opened for output.
+RESULT txns=522 checks=522 errors=0
+COVERAGE reachable_bins_hit=6/6 pct=100
+TEST PASSED
+tb/tb_apb.v:98: $finish called at 20900000 (1ps)

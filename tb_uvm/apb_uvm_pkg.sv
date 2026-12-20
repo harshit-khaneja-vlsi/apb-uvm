@@ -1,6 +1,10 @@
 // APB UVM environment (QuestaSim/VCS/Xcelium + UVM 1.2).
-// Agent: sequencer/driver/monitor; scoreboard with register predictor;
-// functional coverage: addr region x direction x error.
+// Agent (sequencer/driver/monitor) -> predictor -> scoreboard.
+// Sequences: directed read/write, back-to-back, error, constrained-random.
+// Functional coverage: addr region x direction x error (6 reachable bins).
+// NOTE: the 522/0 result in the README is from tb/tb_apb.v (Icarus), which
+// mirrors this predictor/scoreboard model. This UVM env is written to run
+// the same 22 directed + 500 random = 522 transactions on a UVM simulator.
 `ifndef APB_UVM_PKG_SV
 `define APB_UVM_PKG_SV
 package apb_uvm_pkg;
@@ -82,11 +86,40 @@ package apb_uvm_pkg;
     endtask
   endclass
 
+  // Predictor: software copy of the register block. Given a monitored
+  // transaction it works out what the DUT should have done (expected
+  // PSLVERR / PRDATA) and updates its model on writes. Kept as its own
+  // component so the scoreboard only does comparing + coverage.
+  class apb_predictor extends uvm_component;
+    `uvm_component_utils(apb_predictor)
+    bit [31:0] model [8];
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+      foreach (model[i]) model[i] = 0;
+    endfunction
+    function void predict(apb_txn t, output bit exp_err,
+                          output bit [31:0] exp_rdata);
+      exp_err = 0; exp_rdata = 0;
+      if (t.addr < 32'h20 && t.addr[1:0] == 2'b00) begin
+        if (t.write) begin
+          if (t.strb[0]) model[t.addr[4:2]][7:0]   = t.wdata[7:0];
+          if (t.strb[1]) model[t.addr[4:2]][15:8]  = t.wdata[15:8];
+          if (t.strb[2]) model[t.addr[4:2]][23:16] = t.wdata[23:16];
+          if (t.strb[3]) model[t.addr[4:2]][31:24] = t.wdata[31:24];
+        end else exp_rdata = model[t.addr[4:2]];
+      end else if (t.addr == 32'h20) begin
+        exp_err = t.write; exp_rdata = 32'h4150_4231; // ID reg, read-only
+      end else exp_err = 1; // unmapped / unaligned
+    endfunction
+  endclass
+
   class apb_scoreboard extends uvm_scoreboard;
     `uvm_component_utils(apb_scoreboard)
     uvm_analysis_imp #(apb_txn, apb_scoreboard) imp;
-    bit [31:0] model [8];
+    apb_predictor predictor;
     int unsigned checks, errors;
+    // (guarded out on Verilator: no covergroup support there)
+`ifndef VERILATOR
     covergroup cg_apb with function sample(apb_txn t);
       cp_region: coverpoint t.addr {
         bins rw = {[32'h00:32'h1C]}; bins id = {32'h20};
@@ -101,22 +134,23 @@ package apb_uvm_pkg;
           binsof(cp_region.unmapped) && binsof(cp_err.ok);
       }
     endgroup
+`endif
     function new(string name, uvm_component parent);
-      super.new(name,parent); imp=new("imp",this); cg_apb=new();
+      super.new(name,parent); imp=new("imp",this);
+`ifndef VERILATOR
+      cg_apb=new();
+`endif
+    endfunction
+    function void build_phase(uvm_phase phase);
+      super.build_phase(phase);
+      predictor = apb_predictor::type_id::create("predictor", this);
     endfunction
     function void write(apb_txn t);
       bit exp_err; bit [31:0] exp_rdata;
+`ifndef VERILATOR
       cg_apb.sample(t);
-      if (t.addr < 32'h20) begin
-        if (t.write) begin
-          if (t.strb[0]) model[t.addr[4:2]][7:0]=t.wdata[7:0];
-          if (t.strb[1]) model[t.addr[4:2]][15:8]=t.wdata[15:8];
-          if (t.strb[2]) model[t.addr[4:2]][23:16]=t.wdata[23:16];
-          if (t.strb[3]) model[t.addr[4:2]][31:24]=t.wdata[31:24];
-        end else exp_rdata = model[t.addr[4:2]];
-      end else if (t.addr == 32'h20) begin
-        exp_err = t.write; exp_rdata = 32'h4150_4231;
-      end else exp_err = 1;
+`endif
+      predictor.predict(t, exp_err, exp_rdata);
       checks++;
       if (t.slverr !== exp_err) begin errors++;
         `uvm_error("SB",$sformatf("err mismatch addr=%h",t.addr)) end
@@ -125,8 +159,12 @@ package apb_uvm_pkg;
                                   t.addr,exp_rdata,t.rdata)) end
     endfunction
     function void report_phase(uvm_phase phase);
+`ifndef VERILATOR
       `uvm_info("SB",$sformatf("checks=%0d errors=%0d coverage=%.1f%%",
                 checks,errors,cg_apb.get_coverage()),UVM_LOW)
+`else
+      `uvm_info("SB",$sformatf("checks=%0d errors=%0d",checks,errors),UVM_LOW)
+`endif
     endfunction
   endclass
 
@@ -159,7 +197,55 @@ package apb_uvm_pkg;
     endfunction
   endclass
 
-  class apb_random_seq extends uvm_sequence #(apb_txn);
+  // Base sequence with a small helper so directed sequences stay readable.
+  class apb_base_seq extends uvm_sequence #(apb_txn);
+    function new(string name="apb_base_seq"); super.new(name); endfunction
+    task do_xfer(bit wr, bit [31:0] addr, bit [31:0] wdata=0,
+                 bit [3:0] strb=4'hF);
+      req = apb_txn::type_id::create("req");
+      start_item(req);
+      req.write = wr; req.addr = addr; req.wdata = wdata; req.strb = strb;
+      finish_item(req);
+    endtask
+  endclass
+
+  // Directed: write all 8 registers, read them all back (16 transactions).
+  class apb_directed_seq extends apb_base_seq;
+    `uvm_object_utils(apb_directed_seq)
+    function new(string name="apb_directed_seq"); super.new(name); endfunction
+    task body();
+      for (int i = 0; i < 8; i++) do_xfer(1, i*4, 32'h1000_0000 + i);
+      for (int i = 0; i < 8; i++) do_xfer(0, i*4);
+    endtask
+  endclass
+
+  // Back-to-back: strobe write immediately followed by readback of the
+  // same register, no idle cycles inserted by the sequence (2 txns).
+  // The driver starts the next setup phase right after PREADY.
+  class apb_b2b_seq extends apb_base_seq;
+    `uvm_object_utils(apb_b2b_seq)
+    function new(string name="apb_b2b_seq"); super.new(name); endfunction
+    task body();
+      do_xfer(1, 32'h00, 32'hFFFF_FFFF, 4'b0101); // byte strobes
+      do_xfer(0, 32'h00);
+    endtask
+  endclass
+
+  // Error cases: ID read (ok), ID write (PSLVERR), unmapped read/write
+  // (PSLVERR) - 4 transactions.
+  class apb_error_seq extends apb_base_seq;
+    `uvm_object_utils(apb_error_seq)
+    function new(string name="apb_error_seq"); super.new(name); endfunction
+    task body();
+      do_xfer(0, 32'h20);              // ID register read
+      do_xfer(1, 32'h20, 32'hDEAD);    // ID register write -> error
+      do_xfer(0, 32'h40);              // unmapped read -> error
+      do_xfer(1, 32'h24, 32'hDEAD);    // unmapped write -> error
+    endtask
+  endclass
+
+  // Constrained-random: addr biased to mapped space by c_addr/c_strb.
+  class apb_random_seq extends apb_base_seq;
     `uvm_object_utils(apb_random_seq)
     int unsigned n = 500;
     function new(string name="apb_random_seq"); super.new(name); endfunction
@@ -173,6 +259,8 @@ package apb_uvm_pkg;
     endtask
   endclass
 
+  // Full test: 16 directed + 2 back-to-back + 4 error + 500 random
+  // = 522 transactions, same plan as tb/tb_apb.v.
   class apb_test extends uvm_test;
     `uvm_component_utils(apb_test)
     apb_env env;
@@ -182,10 +270,19 @@ package apb_uvm_pkg;
       env=apb_env::type_id::create("env",this);
     endfunction
     task run_phase(uvm_phase phase);
-      apb_random_seq seq;
+      apb_directed_seq directed;
+      apb_b2b_seq      b2b;
+      apb_error_seq    err;
+      apb_random_seq   random;
       phase.raise_objection(this);
-      seq=apb_random_seq::type_id::create("seq");
-      seq.start(env.agent.sqr);
+      directed = apb_directed_seq::type_id::create("directed");
+      b2b      = apb_b2b_seq::type_id::create("b2b");
+      err      = apb_error_seq::type_id::create("err");
+      random   = apb_random_seq::type_id::create("random");
+      directed.start(env.agent.sqr);
+      b2b.start(env.agent.sqr);
+      err.start(env.agent.sqr);
+      random.start(env.agent.sqr);
       phase.drop_objection(this);
     endtask
   endclass
