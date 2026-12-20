@@ -46,6 +46,7 @@ package apb_uvm_pkg;
     endfunction
     task run_phase(uvm_phase phase);
       vif.psel<=0; vif.penable<=0;
+      wait (vif.presetn === 1'b1);
       forever begin
         seq_item_port.get_next_item(req);
         @(posedge vif.pclk);

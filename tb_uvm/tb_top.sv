@@ -18,8 +18,10 @@ module tb_top;
     .pslverr(vif.pslverr));
   initial begin
     vif.presetn = 0;
-    uvm_config_db#(virtual apb_if)::set(null, "*", "vif", vif);
     #23 vif.presetn = 1;
+  end
+  initial begin
+    uvm_config_db#(virtual apb_if)::set(null, "*", "vif", vif);
     run_test("apb_test");
   end
   initial begin
