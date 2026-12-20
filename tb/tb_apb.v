@@ -25,10 +25,10 @@ module tb_apb;
             @(negedge pclk); psel=1; penable=0; pwrite=wr; paddr=addr;
             pwdata=wdata; pstrb=strb;
             @(negedge pclk); penable=1;
-            // wait for pready sampled at posedge
-            @(posedge pclk);
-            while (!pready) @(posedge pclk);
-            #1;
+            // Sample PRDATA/PSLVERR in the final access cycle (PREADY
+            // high), before the completing posedge.
+            @(negedge pclk);
+            while (!pready) @(negedge pclk);
             // predictor
             exp_err = 0; exp_rdata = 0;
             if (addr < 32'h20 && addr[1:0]==0) begin
