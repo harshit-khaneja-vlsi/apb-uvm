@@ -127,10 +127,13 @@ package apb_uvm_pkg;
       cp_dir: coverpoint t.write { bins rd={0}; bins wr={1}; }
       cp_err: coverpoint t.slverr { bins ok={0}; bins err={1}; }
       cross cp_region, cp_dir, cp_err {
-        ignore_bins unreachable =
-          binsof(cp_region.rw) && binsof(cp_err.err),
-          binsof(cp_region.id) && binsof(cp_dir.rd) && binsof(cp_err.err),
-          binsof(cp_region.id) && binsof(cp_dir.wr) && binsof(cp_err.ok),
+        ignore_bins rw_err =
+          binsof(cp_region.rw) && binsof(cp_err.err);
+        ignore_bins id_rd_err =
+          binsof(cp_region.id) && binsof(cp_dir.rd) && binsof(cp_err.err);
+        ignore_bins id_wr_ok =
+          binsof(cp_region.id) && binsof(cp_dir.wr) && binsof(cp_err.ok);
+        ignore_bins unmapped_ok =
           binsof(cp_region.unmapped) && binsof(cp_err.ok);
       }
     endgroup
